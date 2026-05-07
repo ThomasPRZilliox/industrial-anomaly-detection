@@ -71,11 +71,11 @@ MLflow provides experiment tracking across the three MVTec categories (leather, 
 
 Evaluated on the MVTec Anomaly Detection dataset:
 
-| Category | Backbone   | AUROC  |
-|----------|-----------|--------|
-| Leather  | ResNet-50  | 0.XXX  |
-| Wood     | ResNet-50  | 0.XXX  |
-| Tile     | ResNet-50  | 0.XXX  |
+| Category | Backbone          | AUROC  |
+|----------|------------------|--------|
+| Leather  | wide_resnet50_2  | 1.0000 |
+| Wood     | wide_resnet50_2  | 0.9868 |
+| Tile     | wide_resnet50_2  | 1.0000 |
 
 > Results will be updated as training runs complete.
 
