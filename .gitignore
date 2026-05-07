@@ -1,0 +1,78 @@
+# ── Python ──────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+parts/
+var/
+sdist/
+develop-eggs/
+.installed.cfg
+lib/
+lib64/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ── Virtual environments ─────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+
+# ── Data ─────────────────────────────────────────────────
+data/
+*.zip
+*.tar
+*.tar.gz
+
+# ── Model artifacts ──────────────────────────────────────
+*.pkl
+*.pickle
+*.pt
+*.pth
+*.onnx
+*.bin
+results/
+weights/
+
+# ── MLflow ───────────────────────────────────────────────
+mlruns/
+mlartifacts/
+
+# ── Jupyter ──────────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ── Environment & secrets ────────────────────────────────
+.env
+.env.*
+!.env.example
+*.json.key
+gcp-key*.json
+service-account*.json
+
+# ── Docker ───────────────────────────────────────────────
+.docker/
+
+# ── GCP / Cloud ──────────────────────────────────────────
+.gcloud/
+application_default_credentials.json
+
+# ── IDE ──────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ── Logs ─────────────────────────────────────────────────
+*.log
+logs/
