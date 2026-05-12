@@ -6,6 +6,12 @@ Endpoints:
     GET  /categories      — List available categories
     POST /predict         — Run anomaly detection on an uploaded image
 
+Environment variables:
+    GCS_BUCKET    — GCS bucket name for checkpoints (Cloud Run mode)
+                    e.g. "industrial-anomaly-det-models"
+                    If unset, falls back to scanning local results/ directory.
+    RESULTS_ROOT  — Override local results directory (default: "results")
+
 Usage:
     python src/api.py
     uvicorn src.api:app --host 0.0.0.0 --port 8000
@@ -14,6 +20,7 @@ Usage:
 import base64
 import io
 import logging
+import os
 import tempfile
 from pathlib import Path
 
@@ -29,7 +36,11 @@ from pydantic import BaseModel
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
-RESULTS_ROOT = Path("results")
+# When GCS_BUCKET is set the app downloads checkpoints from GCS at startup.
+# Locally it falls back to scanning the results/ directory as before.
+GCS_BUCKET   = os.getenv("GCS_BUCKET")               # e.g. "industrial-anomaly-det-models"
+RESULTS_ROOT = Path(os.getenv("RESULTS_ROOT", "results"))
+CKPT_CACHE   = Path("/tmp/checkpoints")               # where GCS files land on Cloud Run
 LOG_LEVEL    = logging.INFO
 
 logging.basicConfig(level=LOG_LEVEL, format="%(levelname)s | %(name)s | %(message)s")
@@ -51,12 +62,42 @@ app.add_middleware(
 )
 
 # ── Checkpoint registry ───────────────────────────────────────────────────────
-# { "leather": Path("results/leather/.../model.ckpt"), ... }
+# { "leather": Path("/tmp/checkpoints/leather/model.ckpt"), ... }
 checkpoints: dict[str, Path] = {}
 
 
-def find_latest_checkpoint(category: str) -> Path | None:
-    """Return the latest model.ckpt for a category (highest version number)."""
+def download_checkpoints_from_gcs(bucket_name: str) -> None:
+    """
+    Download all category checkpoints from GCS into CKPT_CACHE.
+    Expected GCS layout:
+        gs://<bucket>/leather/model.ckpt
+        gs://<bucket>/wood/model.ckpt
+        gs://<bucket>/tile/model.ckpt
+    """
+    from google.cloud import storage
+
+    log.info(f"Downloading checkpoints from GCS bucket: {bucket_name}")
+    client = storage.Client()
+    bucket = client.bucket(bucket_name)
+
+    blobs = list(bucket.list_blobs())
+    if not blobs:
+        log.warning(f"No files found in gs://{bucket_name}")
+        return
+
+    for blob in blobs:
+        # blob.name e.g. "leather/model.ckpt"
+        dest = CKPT_CACHE / blob.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            log.info(f"  Downloading gs://{bucket_name}/{blob.name} → {dest}")
+            blob.download_to_filename(str(dest))
+        else:
+            log.info(f"  Already cached: {dest}")
+
+
+def find_latest_local_checkpoint(category: str) -> Path | None:
+    """Return the latest model.ckpt for a category from local results/."""
     pattern = RESULTS_ROOT / category / "Patchcore" / "**" / "model.ckpt"
     ckpts = sorted(Path(".").glob(str(pattern)))
     return ckpts[-1] if ckpts else None
@@ -64,26 +105,45 @@ def find_latest_checkpoint(category: str) -> Path | None:
 
 @app.on_event("startup")
 async def discover_checkpoints() -> None:
-    """Scan results/ and register the latest checkpoint per category."""
-    if not RESULTS_ROOT.exists():
-        log.warning("results/ directory not found — train a model first.")
-        return
+    """Load checkpoints — from GCS on Cloud Run, from results/ locally."""
 
-    for category_dir in sorted(RESULTS_ROOT.iterdir()):
-        if not category_dir.is_dir():
-            continue
-        category = category_dir.name
-        ckpt = find_latest_checkpoint(category)
-        if ckpt is None:
-            log.warning(f"No checkpoint found for '{category}', skipping.")
-            continue
-        checkpoints[category] = ckpt
-        log.info(f"Registered '{category}' → {ckpt}")
+    if GCS_BUCKET:
+        # ── Cloud Run mode: download from GCS ──
+        try:
+            download_checkpoints_from_gcs(GCS_BUCKET)
+        except Exception as e:
+            log.error(f"Failed to download from GCS: {e}")
+            return
+
+        for category_dir in sorted(CKPT_CACHE.iterdir()):
+            if not category_dir.is_dir():
+                continue
+            ckpt = category_dir / "model.ckpt"
+            if ckpt.exists():
+                checkpoints[category_dir.name] = ckpt
+                log.info(f"Registered '{category_dir.name}' from GCS → {ckpt}")
+
+    else:
+        # ── Local mode: scan results/ directory ──
+        if not RESULTS_ROOT.exists():
+            log.warning("results/ not found — train a model first.")
+            return
+
+        for category_dir in sorted(RESULTS_ROOT.iterdir()):
+            if not category_dir.is_dir():
+                continue
+            category = category_dir.name
+            ckpt = find_latest_local_checkpoint(category)
+            if ckpt is None:
+                log.warning(f"No checkpoint found for '{category}', skipping.")
+                continue
+            checkpoints[category] = ckpt
+            log.info(f"Registered '{category}' → {ckpt}")
 
     if checkpoints:
         log.info(f"Ready — {len(checkpoints)} categories: {list(checkpoints)}")
     else:
-        log.warning("No checkpoints found. Run: python src/train.py --category leather")
+        log.warning("No checkpoints found.")
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -129,7 +189,7 @@ def run_inference(category: str, image_path: Path) -> dict:
     ckpt = checkpoints[category]
 
     model   = Patchcore()
-    engine  = Engine()
+    engine  = Engine(default_root_dir="/tmp/anomalib")
     dataset = PredictDataset(path=image_path)
 
     results = engine.predict(
@@ -142,9 +202,7 @@ def run_inference(category: str, image_path: Path) -> dict:
     if not results:
         raise ValueError("Engine.predict returned no results.")
 
-    # results is a list of ImageBatch — take the first item
-    batch = results[0]
-
+    batch      = results[0]
     score      = float(batch.pred_score.squeeze().item())
     is_anomaly = bool(batch.pred_label.squeeze().item())
 
@@ -192,7 +250,7 @@ async def predict(
     # ── Read & validate image ──
     contents = await file.read()
     try:
-        Image.open(io.BytesIO(contents)).convert("RGB")  # validate
+        Image.open(io.BytesIO(contents)).convert("RGB")
     except Exception:
         raise HTTPException(status_code=422, detail="Could not decode image file.")
 
@@ -222,4 +280,5 @@ async def predict(
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    uvicorn.run("api:app", host="0.0.0.0", port=8000, reload=False)
+    port = int(os.getenv("PORT", 8000))
+    uvicorn.run("api:app", host="0.0.0.0", port=port, reload=False)

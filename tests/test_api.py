@@ -19,15 +19,15 @@ import io
 API_URL = "http://localhost:8000"
 
 
-def test_predict(image_path: str, category: str) -> None:
+def test_predict(image_path: str, category: str, url: str) -> None:
     image_path = Path(image_path)
     print(f"\nImage    : {image_path}")
     print(f"Category : {category}")
-    print(f"Sending request to {API_URL}/predict ...")
+    print(f"Sending request to {url}/predict ...")
 
     with open(image_path, "rb") as f:
         response = requests.post(
-            f"{API_URL}/predict",
+            f"{url}/predict",
             params={"category": category},
             files={"file": (image_path.name, f, "image/png")},
         )
@@ -58,6 +58,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--image",    required=True, help="Path to test image")
     parser.add_argument("--category", default="leather", help="MVTec category")
+    parser.add_argument("--url",      default="http://localhost:8000", help="API base URL")
     args = parser.parse_args()
 
-    test_predict(args.image, args.category)
+    test_predict(args.image, args.category, args.url)

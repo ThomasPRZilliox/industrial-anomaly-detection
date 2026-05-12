@@ -1,0 +1,19 @@
+# Core ML
+anomalib==2.4.1
+torch==2.11.0
+torchvision==0.26.0
+
+# Experiment tracking
+mlflow==3.12.0
+
+# API
+fastapi==0.136.1
+uvicorn==0.46.0
+python-multipart==0.0.20
+
+# GCS (Cloud Run)
+google-cloud-storage==3.10.1
+numpy==2.4.4
+pillow==12.1.1
+matplotlib==3.10.8
+requests==2.33.1
